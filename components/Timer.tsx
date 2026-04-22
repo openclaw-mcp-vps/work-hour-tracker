@@ -1,196 +1,185 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { differenceInSeconds } from "date-fns";
-import { Pause, Play, Save } from "lucide-react";
-import { useTrackerStore } from "@/lib/storage";
-import type { EntryType } from "@/types";
+import { Clock3, PauseCircle, PlayCircle, Save, TimerReset } from "lucide-react";
 
-function prettySeconds(totalSeconds: number): string {
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  return [hours, minutes, seconds].map((part) => String(part).padStart(2, "0")).join(":");
+import { useTrackerStore } from "@/lib/storage";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+
+function formatElapsed(seconds: number) {
+  const hrs = Math.floor(seconds / 3600)
+    .toString()
+    .padStart(2, "0");
+  const mins = Math.floor((seconds % 3600) / 60)
+    .toString()
+    .padStart(2, "0");
+  const secs = Math.floor(seconds % 60)
+    .toString()
+    .padStart(2, "0");
+
+  return `${hrs}:${mins}:${secs}`;
 }
 
-export default function TimerPanel() {
-  const timer = useTrackerStore((state) => state.timer);
-  const startTimer = useTrackerStore((state) => state.startTimer);
-  const stopTimer = useTrackerStore((state) => state.stopTimer);
-  const cancelTimer = useTrackerStore((state) => state.cancelTimer);
-  const addManualEntry = useTrackerStore((state) => state.addManualEntry);
+export default function Timer() {
+  const hydrate = useTrackerStore((state) => state.hydrate);
+  const addEntry = useTrackerStore((state) => state.addEntry);
 
-  const [selectedType, setSelectedType] = useState<EntryType>("actual");
+  const [isRunning, setIsRunning] = useState(false);
+  const [startedAt, setStartedAt] = useState<Date | null>(null);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [reportedMinutes, setReportedMinutes] = useState(0);
   const [note, setNote] = useState("");
-  const [manualMinutes, setManualMinutes] = useState("30");
-  const [manualNote, setManualNote] = useState("");
-  const [elapsed, setElapsed] = useState(0);
+  const [message, setMessage] = useState("");
 
   useEffect(() => {
-    if (!timer.isRunning || !timer.startedAt) {
-      setElapsed(0);
+    hydrate();
+  }, [hydrate]);
+
+  useEffect(() => {
+    if (!isRunning) {
       return;
     }
 
-    const tick = () => {
-      const seconds = Math.max(
-        differenceInSeconds(new Date(), new Date(timer.startedAt as string)),
-        0,
-      );
-      setElapsed(seconds);
-    };
+    const interval = window.setInterval(() => {
+      setElapsedSeconds((previous) => previous + 1);
+    }, 1000);
 
-    tick();
-    const interval = window.setInterval(tick, 1000);
     return () => window.clearInterval(interval);
-  }, [timer.isRunning, timer.startedAt]);
+  }, [isRunning]);
 
-  const statusText = useMemo(() => {
-    if (!timer.isRunning) {
-      return "Not running";
+  const actualMinutes = useMemo(() => Math.round((elapsedSeconds / 60) * 10) / 10, [elapsedSeconds]);
+  const gapMinutes = Math.round((reportedMinutes - actualMinutes) * 10) / 10;
+
+  const startTimer = () => {
+    setMessage("");
+
+    if (!startedAt) {
+      setStartedAt(new Date());
     }
-    return `${timer.type === "actual" ? "Actual" : "Reported"} timer running`;
-  }, [timer.isRunning, timer.type]);
+
+    setIsRunning(true);
+  };
+
+  const pauseTimer = () => {
+    setIsRunning(false);
+  };
+
+  const resetTimer = () => {
+    setIsRunning(false);
+    setStartedAt(null);
+    setElapsedSeconds(0);
+    setReportedMinutes(0);
+    setNote("");
+    setMessage("Session reset. Nothing saved.");
+  };
+
+  const saveSession = () => {
+    if (!startedAt || elapsedSeconds < 60) {
+      setMessage("Track at least one minute before saving.");
+      return;
+    }
+
+    const endedAt = new Date();
+
+    addEntry({
+      startedAt: startedAt.toISOString(),
+      endedAt: endedAt.toISOString(),
+      actualMinutes,
+      reportedMinutes: reportedMinutes > 0 ? reportedMinutes : actualMinutes,
+      note: note.trim()
+    });
+
+    setIsRunning(false);
+    setStartedAt(null);
+    setElapsedSeconds(0);
+    setReportedMinutes(0);
+    setNote("");
+    setMessage("Session saved privately on this device.");
+  };
 
   return (
-    <section className="rounded-2xl border border-[#1f2a37] bg-[#141b24] p-6">
-      <h2 className="text-2xl font-semibold text-white">Session Timer</h2>
-      <p className="mt-2 text-sm text-[#9ba7b4]">
-        Track one session at a time. Use Actual for true focused output and Reported for what you submit externally.
-      </p>
+    <Card className="border-cyan-500/20 bg-[#0f1724]">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-cyan-200">
+          <Clock3 className="h-5 w-5" />
+          Private Session Tracker
+        </CardTitle>
+        <CardDescription>
+          Log your true focused time and compare it against what you report. No account required.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-5">
+        <div className="rounded-lg border border-[#253247] bg-[#0b1320] p-4 text-center">
+          <p className="text-xs uppercase tracking-[0.2em] text-slate-400">Actual Focus Time</p>
+          <p className="mt-2 font-mono text-4xl font-semibold text-cyan-300">{formatElapsed(elapsedSeconds)}</p>
+        </div>
 
-      <div className="mt-5 grid gap-4 md:grid-cols-2">
-        <div>
-          <p className="mb-2 text-xs uppercase tracking-[0.2em] text-[#9ba7b4]">Session Type</p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => setSelectedType("actual")}
-              className={`rounded-md px-4 py-2 text-sm font-medium ${
-                selectedType === "actual"
-                  ? "bg-[#4fd1a5] text-[#0b1410]"
-                  : "border border-[#2b394b] text-[#d4dde7]"
-              }`}
-            >
-              Actual
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedType("reported")}
-              className={`rounded-md px-4 py-2 text-sm font-medium ${
-                selectedType === "reported"
-                  ? "bg-[#4fd1a5] text-[#0b1410]"
-                  : "border border-[#2b394b] text-[#d4dde7]"
-              }`}
-            >
-              Reported
-            </button>
+        <div className="grid gap-4 md:grid-cols-2">
+          <label className="space-y-1 text-sm">
+            <span className="text-slate-300">Reported minutes</span>
+            <Input
+              min={0}
+              step={0.1}
+              type="number"
+              value={reportedMinutes}
+              onChange={(event) => setReportedMinutes(Number(event.target.value))}
+              placeholder="Enter what you reported"
+            />
+          </label>
+
+          <div className="rounded-md border border-[#253247] bg-[#0b1320] px-3 py-2 text-sm">
+            <p className="text-slate-400">Current gap</p>
+            <p className={gapMinutes >= 0 ? "text-amber-300" : "text-emerald-300"}>
+              {gapMinutes >= 0 ? `+${gapMinutes}` : gapMinutes} minutes
+            </p>
           </div>
         </div>
 
-        <label className="block">
-          <span className="mb-2 block text-xs uppercase tracking-[0.2em] text-[#9ba7b4]">Optional Note</span>
-          <input
+        <label className="space-y-1 text-sm">
+          <span className="text-slate-300">Context note (optional)</span>
+          <Textarea
+            maxLength={500}
             value={note}
             onChange={(event) => setNote(event.target.value)}
-            placeholder="Feature work, client edits, bug triage..."
-            className="w-full rounded-md border border-[#2b394b] bg-[#0f1722] px-3 py-2 text-sm text-white outline-none focus:border-[#4fd1a5]"
+            placeholder="What did you work on? Keep this anonymous and specific to the task."
           />
         </label>
-      </div>
-
-      <div className="mt-6 rounded-xl border border-[#243244] bg-[#0f1722] p-5">
-        <p className="text-xs uppercase tracking-[0.2em] text-[#9ba7b4]">Current Timer</p>
-        <p className="mt-2 text-4xl font-semibold text-white">{prettySeconds(elapsed)}</p>
-        <p className="mt-1 text-sm text-[#9ba7b4]">{statusText}</p>
-
-        <div className="mt-4 flex flex-wrap gap-2">
-          {!timer.isRunning ? (
-            <button
-              type="button"
-              onClick={() => startTimer(selectedType, note.trim())}
-              className="inline-flex items-center gap-2 rounded-md bg-[#4fd1a5] px-4 py-2 font-semibold text-[#0b1410] hover:bg-[#31b38b]"
-            >
-              <Play className="h-4 w-4" />
+      </CardContent>
+      <CardFooter className="flex flex-col items-start gap-4 md:flex-row md:items-center">
+        <div className="flex flex-wrap gap-2">
+          {!isRunning ? (
+            <Button onClick={startTimer}>
+              <PlayCircle className="mr-2 h-4 w-4" />
               Start
-            </button>
+            </Button>
           ) : (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  stopTimer();
-                  setNote("");
-                }}
-                className="inline-flex items-center gap-2 rounded-md bg-[#4fd1a5] px-4 py-2 font-semibold text-[#0b1410] hover:bg-[#31b38b]"
-              >
-                <Save className="h-4 w-4" />
-                Stop and Save
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  cancelTimer();
-                  setNote("");
-                }}
-                className="inline-flex items-center gap-2 rounded-md border border-[#2b394b] px-4 py-2 font-medium text-[#d4dde7] hover:border-[#3b4c63]"
-              >
-                <Pause className="h-4 w-4" />
-                Cancel
-              </button>
-            </>
+            <Button variant="secondary" onClick={pauseTimer}>
+              <PauseCircle className="mr-2 h-4 w-4" />
+              Pause
+            </Button>
           )}
+          <Button variant="outline" onClick={resetTimer}>
+            <TimerReset className="mr-2 h-4 w-4" />
+            Reset
+          </Button>
+          <Button variant="secondary" onClick={saveSession}>
+            <Save className="mr-2 h-4 w-4" />
+            Save Session
+          </Button>
         </div>
-      </div>
 
-      <div className="mt-6 rounded-xl border border-[#243244] bg-[#0f1722] p-5">
-        <h3 className="text-lg font-semibold text-white">Quick Manual Entry</h3>
-        <p className="mt-1 text-sm text-[#9ba7b4]">
-          Useful when you forgot to start a timer or need to capture short bursts.
-        </p>
-
-        <div className="mt-4 grid gap-3 md:grid-cols-[auto_auto_1fr_auto]">
-          <select
-            value={selectedType}
-            onChange={(event) => setSelectedType(event.target.value as EntryType)}
-            className="rounded-md border border-[#2b394b] bg-[#111a27] px-3 py-2 text-sm text-white"
-          >
-            <option value="actual">Actual</option>
-            <option value="reported">Reported</option>
-          </select>
-          <input
-            inputMode="decimal"
-            value={manualMinutes}
-            onChange={(event) => setManualMinutes(event.target.value)}
-            className="rounded-md border border-[#2b394b] bg-[#111a27] px-3 py-2 text-sm text-white"
-            placeholder="Minutes"
-          />
-          <input
-            value={manualNote}
-            onChange={(event) => setManualNote(event.target.value)}
-            className="rounded-md border border-[#2b394b] bg-[#111a27] px-3 py-2 text-sm text-white"
-            placeholder="What was this block?"
-          />
-          <button
-            type="button"
-            onClick={() => {
-              const parsed = Number(manualMinutes);
-              if (!Number.isFinite(parsed) || parsed <= 0) {
-                return;
-              }
-              addManualEntry({
-                type: selectedType,
-                durationMinutes: parsed,
-                note: manualNote.trim(),
-              });
-              setManualNote("");
-            }}
-            className="rounded-md bg-[#4fd1a5] px-4 py-2 text-sm font-semibold text-[#0b1410] hover:bg-[#31b38b]"
-          >
-            Save
-          </button>
-        </div>
-      </div>
-    </section>
+        <p className="text-sm text-slate-400">{message}</p>
+      </CardFooter>
+    </Card>
   );
 }

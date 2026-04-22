@@ -1,183 +1,142 @@
 "use client";
 
-import { differenceInSeconds } from "date-fns";
 import { create } from "zustand";
-import type { EntryType, TimeEntry } from "@/types";
+import { isValid, parseISO } from "date-fns";
 
-const STORAGE_KEY = "work-hour-tracker:v1";
+import type { TimeEntry, TimeEntryInput } from "@/types/time-entry";
 
-interface TimerState {
-  isRunning: boolean;
-  type: EntryType;
-  startedAt: string | null;
-  note: string;
-}
+const STORAGE_KEY = "work-hour-tracker.entries.v1";
 
-interface TrackerStore {
-  hydrated: boolean;
+interface TrackerState {
   entries: TimeEntry[];
-  timer: TimerState;
+  hydrated: boolean;
   hydrate: () => void;
-  startTimer: (type: EntryType, note: string) => void;
-  stopTimer: () => void;
-  cancelTimer: () => void;
-  addManualEntry: (input: { type: EntryType; durationMinutes: number; note: string }) => void;
+  addEntry: (entry: TimeEntryInput) => TimeEntry;
   removeEntry: (id: string) => void;
   replaceEntries: (entries: TimeEntry[]) => void;
   clearEntries: () => void;
 }
 
-function persistEntries(entries: TimeEntry[]): void {
-  if (typeof window === "undefined") {
-    return;
+function clampMinutes(value: number) {
+  if (!Number.isFinite(value) || value < 0) {
+    return 0;
   }
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+
+  return Math.round(value * 10) / 10;
 }
 
-function readEntries(): TimeEntry[] {
+function normalizeEntry(entry: Partial<TimeEntry>): TimeEntry | null {
+  if (!entry.startedAt || !entry.endedAt || typeof entry.actualMinutes !== "number") {
+    return null;
+  }
+
+  const parsedStart = parseISO(entry.startedAt);
+  const parsedEnd = parseISO(entry.endedAt);
+
+  if (!isValid(parsedStart) || !isValid(parsedEnd)) {
+    return null;
+  }
+
+  return {
+    id: entry.id ?? crypto.randomUUID(),
+    startedAt: parsedStart.toISOString(),
+    endedAt: parsedEnd.toISOString(),
+    actualMinutes: clampMinutes(entry.actualMinutes),
+    reportedMinutes: clampMinutes(entry.reportedMinutes ?? entry.actualMinutes),
+    note: typeof entry.note === "string" ? entry.note.slice(0, 500) : "",
+    createdAt:
+      typeof entry.createdAt === "string" && isValid(parseISO(entry.createdAt))
+        ? entry.createdAt
+        : new Date().toISOString()
+  };
+}
+
+function readEntriesFromStorage(): TimeEntry[] {
   if (typeof window === "undefined") {
     return [];
   }
-  const raw = window.localStorage.getItem(STORAGE_KEY);
-  if (!raw) {
-    return [];
-  }
+
   try {
-    const parsed = JSON.parse(raw) as TimeEntry[];
-    return Array.isArray(parsed) ? parsed : [];
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      return [];
+    }
+
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+
+    return parsed
+      .map((entry) => normalizeEntry(entry as Partial<TimeEntry>))
+      .filter((entry): entry is TimeEntry => entry !== null)
+      .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   } catch {
     return [];
   }
 }
 
-function makeEntry(input: {
-  type: EntryType;
-  startAt: string;
-  endAt: string;
-  durationMinutes: number;
-  note: string;
-  source: "timer" | "manual";
-}): TimeEntry {
-  return {
-    id: crypto.randomUUID(),
-    type: input.type,
-    startAt: input.startAt,
-    endAt: input.endAt,
-    durationMinutes: Number(input.durationMinutes.toFixed(2)),
-    note: input.note,
-    source: input.source,
-    createdAt: new Date().toISOString(),
-  };
+function writeEntriesToStorage(entries: TimeEntry[]) {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
 }
 
-export const useTrackerStore = create<TrackerStore>((set, get) => ({
-  hydrated: false,
+export const useTrackerStore = create<TrackerState>((set, get) => ({
   entries: [],
-  timer: {
-    isRunning: false,
-    type: "actual",
-    startedAt: null,
-    note: "",
-  },
+  hydrated: false,
   hydrate: () => {
     if (get().hydrated) {
       return;
     }
-    set({ entries: readEntries(), hydrated: true });
+
+    const entries = readEntriesFromStorage();
+    set({ entries, hydrated: true });
   },
-  startTimer: (type, note) => {
-    set({
-      timer: {
-        isRunning: true,
-        type,
-        startedAt: new Date().toISOString(),
-        note,
-      },
+  addEntry: (entry) => {
+    const normalized = normalizeEntry({
+      ...entry,
+      note: entry.note ?? ""
     });
-  },
-  stopTimer: () => {
-    const state = get();
-    if (!state.timer.isRunning || !state.timer.startedAt) {
-      return;
+
+    if (!normalized) {
+      throw new Error("Invalid time entry.");
     }
 
-    const endAt = new Date().toISOString();
-    const seconds = Math.max(
-      differenceInSeconds(new Date(endAt), new Date(state.timer.startedAt)),
-      1,
-    );
-    const minutes = seconds / 60;
-
-    const entry = makeEntry({
-      type: state.timer.type,
-      startAt: state.timer.startedAt,
-      endAt,
-      durationMinutes: minutes,
-      note: state.timer.note,
-      source: "timer",
+    set((state) => {
+      const entries = [normalized, ...state.entries].sort((a, b) =>
+        b.startedAt.localeCompare(a.startedAt)
+      );
+      writeEntriesToStorage(entries);
+      return { entries };
     });
 
-    const nextEntries = [entry, ...state.entries].sort(
-      (a, b) => new Date(b.startAt).getTime() - new Date(a.startAt).getTime(),
-    );
-
-    persistEntries(nextEntries);
-
-    set({
-      entries: nextEntries,
-      timer: {
-        isRunning: false,
-        type: state.timer.type,
-        startedAt: null,
-        note: "",
-      },
-    });
-  },
-  cancelTimer: () => {
-    set((state) => ({
-      timer: {
-        isRunning: false,
-        type: state.timer.type,
-        startedAt: null,
-        note: "",
-      },
-    }));
-  },
-  addManualEntry: ({ type, durationMinutes, note }) => {
-    const now = new Date();
-    const startAt = new Date(now.getTime() - durationMinutes * 60_000).toISOString();
-    const endAt = now.toISOString();
-
-    const entry = makeEntry({
-      type,
-      startAt,
-      endAt,
-      durationMinutes,
-      note,
-      source: "manual",
-    });
-
-    const nextEntries = [entry, ...get().entries].sort(
-      (a, b) => new Date(b.startAt).getTime() - new Date(a.startAt).getTime(),
-    );
-
-    persistEntries(nextEntries);
-    set({ entries: nextEntries });
+    return normalized;
   },
   removeEntry: (id) => {
-    const nextEntries = get().entries.filter((entry) => entry.id !== id);
-    persistEntries(nextEntries);
-    set({ entries: nextEntries });
+    set((state) => {
+      const entries = state.entries.filter((entry) => entry.id !== id);
+      writeEntriesToStorage(entries);
+      return { entries };
+    });
   },
   replaceEntries: (entries) => {
-    const sorted = [...entries].sort(
-      (a, b) => new Date(b.startAt).getTime() - new Date(a.startAt).getTime(),
-    );
-    persistEntries(sorted);
-    set({ entries: sorted });
+    const normalized = entries
+      .map((entry) => normalizeEntry(entry))
+      .filter((entry): entry is TimeEntry => entry !== null)
+      .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+
+    writeEntriesToStorage(normalized);
+    set({ entries: normalized, hydrated: true });
   },
   clearEntries: () => {
-    persistEntries([]);
+    writeEntriesToStorage([]);
     set({ entries: [] });
-  },
+  }
 }));
+
+export function exportEntries(entries: TimeEntry[]) {
+  return entries.map((entry) => ({ ...entry }));
+}

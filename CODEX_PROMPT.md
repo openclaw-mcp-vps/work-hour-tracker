@@ -11,23 +11,24 @@ NICHE: productivity-tools
 PRICE: $$8/mo
 
 ARCHITECTURE SPEC:
-A privacy-first Next.js web app with local storage for time tracking data and optional cloud sync for premium users. Uses a simple timer interface to track actual work vs reported hours with anonymous analytics and Lemon Squeezy for subscription management.
+A privacy-first Next.js web app with local storage for time tracking data and encrypted cloud sync for premium users. Uses a simple timer interface with dual tracking (actual vs reported hours) and anonymous analytics dashboard.
 
 PLANNED FILES:
 - app/page.tsx
 - app/tracker/page.tsx
-- app/analytics/page.tsx
-- app/api/webhook/route.ts
+- app/dashboard/page.tsx
+- app/api/sync/route.ts
+- app/api/webhooks/lemonsqueezy/route.ts
 - components/Timer.tsx
 - components/TimeEntry.tsx
-- components/Analytics.tsx
-- components/Pricing.tsx
+- components/Dashboard.tsx
+- components/PricingCard.tsx
 - lib/storage.ts
-- lib/analytics.ts
+- lib/encryption.ts
 - lib/lemonsqueezy.ts
-- types/index.ts
+- types/time-entry.ts
 
-DEPENDENCIES: next, react, tailwindcss, @lemonsqueezy/lemonsqueezy.js, recharts, date-fns, lucide-react, zustand
+DEPENDENCIES: next, tailwindcss, @lemonsqueezy/lemonsqueezy.js, recharts, date-fns, crypto-js, zustand, lucide-react
 
 REQUIREMENTS:
 - Next.js 15 with App Router (app/ directory)

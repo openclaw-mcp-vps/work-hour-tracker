@@ -1,44 +1,63 @@
 import type { Metadata } from "next";
+import { JetBrains_Mono, Sora } from "next/font/google";
+
 import "./globals.css";
-import { Geist } from "next/font/google";
-import { cn } from "@/lib/utils";
 
-const geist = Geist({subsets:['latin'],variable:'--font-sans'});
+const sora = Sora({
+  variable: "--font-display",
+  subsets: ["latin"]
+});
 
-const baseUrl = "https://work-hour-tracker.app";
+const jetBrainsMono = JetBrains_Mono({
+  variable: "--font-mono",
+  subsets: ["latin"]
+});
 
 export const metadata: Metadata = {
-  metadataBase: new URL(baseUrl),
-  title: "Work Hour Tracker | Anonymous Actual vs Reported Time Tracking",
+  metadataBase: new URL("https://work-hour-tracker.app"),
+  title: {
+    default: "Work Hour Tracker | Private Actual vs Reported Hours",
+    template: "%s | Work Hour Tracker"
+  },
   description:
-    "Track the gap between real productive time and reported hours without surveillance. Anonymous, privacy-first, and built for remote workers.",
+    "Anonymous tracker for actual work hours versus reported billable hours. Understand your productivity gap without employer surveillance.",
   keywords: [
-    "work hour tracker",
-    "anonymous time tracking",
-    "reported vs actual hours",
+    "anonymous time tracker",
     "remote work productivity",
-    "freelancer time reporting",
+    "billable hour tracker",
+    "privacy first work log",
+    "actual vs reported hours"
   ],
   openGraph: {
     title: "Work Hour Tracker",
     description:
-      "See the real gap between your actual productive hours and what you report. Private by default.",
-    type: "website",
-    url: baseUrl,
+      "Track actual vs reported work hours privately. Local-first logging with encrypted cloud sync.",
+    url: "https://work-hour-tracker.app",
     siteName: "Work Hour Tracker",
+    type: "website"
   },
   twitter: {
     card: "summary_large_image",
     title: "Work Hour Tracker",
     description:
-      "Anonymous tracker for actual vs reported work hours. No employer surveillance required.",
+      "Anonymous tracker for productive time vs reported hours with encrypted backup support."
   },
+  robots: {
+    index: true,
+    follow: true
+  }
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default function RootLayout({
+  children
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
   return (
-    <html lang="en" className={cn("font-sans", geist.variable)}>
-      <body className="bg-[#0d1117] text-[#e6edf3] antialiased">{children}</body>
+    <html lang="en" className="dark">
+      <body className={`${sora.variable} ${jetBrainsMono.variable} bg-[#0d1117] text-slate-100 antialiased`}>
+        {children}
+      </body>
     </html>
   );
 }
